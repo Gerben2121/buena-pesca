@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Panel Cevichería</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 500px; margin: 20px auto; }
+    h1 { text-align: center; }
+    label { display: block; margin-top: 10px; }
+    input { width: 100%; padding: 8px; margin-top: 5px; }
+    button { margin-top: 10px; padding: 10px; }
+    #clienteDatos { margin-top: 15px; background: #f5f5f5; padding: 10px; border-radius: 5px; }
+    #historial { margin-top: 15px; max-height: 200px; overflow-y: auto; background: #fafafa; padding: 10px; border-radius: 5px; }
+    .hist-item { border-bottom: 1px solid #ddd; padding: 5px 0; }
+  </style>
+</head>
+<body>
+  <h1>Panel de la Cevichería</h1>
+
+  <label>Código del cliente (QR ID)</label>
+  <input id="qrId" type="text" placeholder="Pídale al cliente su código o escanee su QR con un lector externo">
+  <button onclick="buscarCliente()">Buscar cliente</button>
+
+  <div id="clienteDatos" style="display:none;">
+    <p><strong>Nombre:</strong> <span id="p_nombre"></span></p>
+    <p><strong>Teléfono:</strong> <span id="p_telefono"></span></p>
+    <p><strong>Puntos actuales:</strong> <span id="p_puntos"></span></p>
+  </div>
+
+  <div id="acciones" style="display:none;">
+    <h3>Registrar consumo</h3>
+    <label>Monto consumido (en soles)</label>
+    <input id="monto" type="number" min="0" step="0.1" placeholder="Ej. 57.5">
+    <button onclick="registrarConsumo()">Registrar consumo</button>
+
+    <h3>Canjear recompensa</h3>
+    <p>Recompensa disponible: <strong>Ceviche clásico gratis (30 puntos)</strong></p>
+    <button onclick="canjear()">Canjear ceviche</button>
+  </div>
+
+  <div id="historial" style="display:none;">
+    <h3>Historial</h3>
+    <div id="historialItems"></div>
+  </div>
+
+  <script>
+    let clienteActual = null;
+
+    function buscarCliente() {
+      const qrId = document.getElementById('qrId').value.trim();
+      if (!qrId) {
+        alert('Ingresa el código del cliente.');
+        return;
+      }
+
+      fetch('/api/clientes/' + qrId)
+        .then(res => res.json())
+        .then(data => {
+          if (data.error) {
+            alert(data.error);
+            return;
+          }
+          clienteActual = data;
+          actualizarVistaCliente();
+        })
+        .catch(err => {
+          console.error(err);
+          alert('Error buscando cliente.');
+        });
+    }
+
+    function actualizarVistaCliente() {
+      if (!clienteActual) return;
+
+      document.getElementById('clienteDatos').style.display = 'block';
+      document.getElementById('acciones').style.display = 'block';
+      document.getElementById('historial').style.display = 'block';
+
+      document.getElementById('p_nombre').innerText = clienteActual.nombre;
+      document.getElementById('p_telefono').innerText = clienteActual.telefono;
+      document.getElementById('p_puntos').innerText = clienteActual.puntos;
+
+      const cont = document.getElementById('historialItems');
+      cont.innerHTML = '';
+      (clienteActual.historial || []).slice().reverse().forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'hist-item';
+        div.innerHTML = `
+          <div><strong>${item.tipo.toUpperCase()}</strong> - ${item.descripcion}</div>
+          <div>Puntos: ${item.puntos > 0 ? '+' + item.puntos : item.puntos}</div>
+          <div><small>${new Date(item.fecha).toLocaleString()}</small></div>
+        `;
+        cont.appendChild(div);
+      });
+    }
+
+    function registrarConsumo() {
+      if (!clienteActual) {
+        alert('Primero busca un cliente.');
+        return;
+      }
+      const monto = parseFloat(document.getElementById('monto').value);
+      if (isNaN(monto) || monto <= 0) {
+        alert('Ingresa un monto válido.');
+        return;
+      }
+
+      fetch('/api/consumo', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ qrId: clienteActual.qrId, monto })
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.error) {
+          alert(data.error);
+          return;
+        }
+        alert(`Consumo registrado. Puntos ganados: ${data.puntosGanados}`);
+        // Actualizar clienteActual
+        clienteActual.puntos = data.puntosActuales;
+        clienteActual.historial = data.historial;
+        actualizarVistaCliente();
+        document.getElementById('monto').value = '';
+      })
+      .catch(err => {
+        console.error(err);
+        alert('Error registrando consumo.');
+      });
+    }
+
+    function canjear() {
+      if (!clienteActual) {
+        alert('Primero busca un cliente.');
+        return;
+      }
+
+      if (!confirm('¿Confirmar canje de ceviche clásico gratis?')) {
+        return;
+      }
+
+      fetch('/api/canje', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ qrId: clienteActual.qrId })
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.error) {
+          alert(data.error);
+          return;
+        }
+        alert(data.mensaje);
+        clienteActual.puntos = data.puntosActuales;
+        clienteActual.historial = data.historial;
+        actualizarVistaCliente();
+      })
+      .catch(err => {
+        console.error(err);
+        alert('Error realizando canje.');
+      });
+    }
+  </script>
+</body>
+</html>
